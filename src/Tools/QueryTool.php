@@ -20,13 +20,12 @@ use BackofficeMcp\Resource;
     relations it lists are the only ones accepted, and anything else is rejected rather than
     ignored.
 
-    Filters are given as an object of column => value. What a value means depends on the filter's
-    type in the schema: "exact" matches the value, "partial" matches anywhere in the column, and
-    "operator" accepts a leading >, <, >=, <= or <> so that "created_at": ">=2026-01-01" reads as
-    a range. A value may also be a comma-separated list, which matches any of them. A "scope"
-    filter is a condition written in the application, in the model's local scope named after the
-    filter, and may be named after no column: read the scope to know what its value means. It
-    is the only way to filter on a computed column.
+    Filters are an object of name => value, among the filters the schema lists. Their type says
+    how the value matches: "exact" matches it, "partial" matches it anywhere in the column, and
+    "operator" accepts a leading >, <, >=, <= or <>, so that "created_at": ">=2026-01-01" reads as
+    a range; for these three, a comma-separated list matches any of its values. A "scope" filter
+    is a condition defined by the application, and is not always named after a column. It is the
+    only kind of filter a computed column can have.
 
     Sorts are column names, prefixed with "-" for descending.
 
@@ -209,7 +208,7 @@ class QueryTool extends BackofficeTool
                 ->description('Columns to return. Defaults to every column of the resource.'),
 
             'filter' => $schema->object()
-                ->description('Filters as column => value, using only the columns the schema lists as filterable.'),
+                ->description('Filters as name => value, among the filters the schema lists for the resource.'),
 
             'sort' => $schema->array()
                 ->items($schema->string())

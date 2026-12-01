@@ -15,7 +15,7 @@ use LogicException;
 
 class ScopeFilterTest extends TestCase
 {
-    public function test_it_filters_a_computed_column_through_the_scope_of_the_same_name(): void
+    public function test_it_filters_a_computed_column_through_a_scope(): void
     {
         $withSecret = Team::create(['name' => 'Acme', 'secret' => 'hunter2']);
         $withoutSecret = Team::create(['name' => 'Globex']);
@@ -73,9 +73,22 @@ class ScopeFilterTest extends TestCase
 
     public function test_it_refuses_to_declare_a_scope_filter_without_its_scope(): void
     {
-        $catalog = new Catalog([Resource::for(Team::class)->columns('id', 'masked_secret')->filter('masked_secret', Filter::Scope)], 25);
+        $catalog = new Catalog([Resource::for(Team::class)->columns('id', 'masked_secret')->scopeFilter('masked_secret', 'maskedSecret')], 25);
         $this->expectExceptionObject(new LogicException(sprintf('The filter "masked_secret" of resource "teams" calls the scope "maskedSecret", which the model "%s" does not have.', Team::class)));
         $catalog->query($catalog->find('teams'));
+    }
+
+    public function test_a_filter_declared_again_replaces_the_previous_one(): void
+    {
+        $resource = Resource::for(Team::class)->columns('id', 'name')
+            ->scopeFilter('name', 'nameIn')
+            ->filter('name', Filter::Exact);
+        $this->assertSame(['name' => Filter::Exact], $resource->getFilters());
+        $this->assertSame([], $resource->getScopeFilters());
+
+        $resource->scopeFilter('name', 'nameIn');
+        $this->assertSame([], $resource->getFilters());
+        $this->assertSame(['name' => 'nameIn'], $resource->getScopeFilters());
     }
 
     public function test_a_scope_filter_does_not_make_a_computed_column_sortable(): void

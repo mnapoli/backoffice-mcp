@@ -89,7 +89,7 @@ class ComputedColumnTest extends TestCase
     public function test_it_refuses_to_declare_a_filter_on_a_computed_column(): void
     {
         $catalog = new Catalog([Resource::for(Team::class)->columns('id', 'masked_secret')->filter('masked_secret', Filter::Exact)], 25);
-        $this->expectExceptionObject(new LogicException('The column "masked_secret" of resource "teams" is computed: it is not in the database, so it cannot be sorted on, and can only be filtered on with Filter::Scope.'));
+        $this->expectExceptionObject(new LogicException('The column "masked_secret" of resource "teams" is computed: it is not in the database, so it cannot be sorted on, and can only be filtered on with scopeFilter().'));
         $catalog->query($catalog->find('teams'));
     }
 

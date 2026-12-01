@@ -32,7 +32,7 @@ class Team extends Model
     }
 
     /** @param Builder<self> $query */
-    public function scopeHasSecret(Builder $query, bool $hasSecret): void
+    public function scopeWithSecret(Builder $query, bool $hasSecret): void
     {
         $hasSecret ? $query->whereNotNull('secret') : $query->whereNull('secret');
     }

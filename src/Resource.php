@@ -29,6 +29,9 @@ final class Resource
     /** @var array<string, Filter> */
     private array $filters = [];
 
+    /** @var array<string, string> filter name => scope name */
+    private array $scopeFilters = [];
+
     /** @var list<string> */
     private array $sorts = [];
 
@@ -72,6 +75,22 @@ final class Resource
     public function filter(string $column, Filter $type): self
     {
         $this->filters[$column] = $type;
+        unset($this->scopeFilters[$column]);
+
+        return $this;
+    }
+
+    /**
+     * A filter that calls a local scope of the model, with the value as its only argument. The
+     * condition is then written in the application: it can filter on a computed column, or on a
+     * column that is not readable. The name does not have to be a column.
+     *
+     *     ->scopeFilter('has_iban', 'withIban')  // $query->withIban($value)
+     */
+    public function scopeFilter(string $name, string $scope): self
+    {
+        $this->scopeFilters[$name] = $scope;
+        unset($this->filters[$name]);
 
         return $this;
     }
@@ -138,6 +157,14 @@ final class Resource
     public function getFilters(): array
     {
         return $this->filters;
+    }
+
+    /**
+     * @return array<string, string> filter name => scope name
+     */
+    public function getScopeFilters(): array
+    {
+        return $this->scopeFilters;
     }
 
     /**

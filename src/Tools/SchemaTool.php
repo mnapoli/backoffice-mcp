@@ -15,9 +15,9 @@ use BackofficeMcp\Filter;
 #[Description(<<<'TEXT'
     Lists everything the "query" and "count" tools can read: the resources that exist, and for
     each one its columns with their database types ("computed" for a value calculated by the
-    application, which is read like any column but never filtered or sorted on), the columns that
-    can be filtered on and how, the columns that can be sorted on, and the relations that can be
-    included. Call this first, since anything absent from it is rejected.
+    application: it reads like any column, but cannot be sorted on), its filters and how each one
+    matches, the columns it can be sorted on, and the relations that can be included. Call this
+    first: anything it does not list is rejected.
     TEXT)]
 #[IsReadOnly]
 #[IsIdempotent]
@@ -40,7 +40,10 @@ class SchemaTool extends BackofficeTool
 
             $resources[$name] = [
                 'columns' => $columns,
-                'filters' => array_map(fn(Filter $filter) => $filter->value, $resource->getFilters()),
+                'filters' => [
+                    ...array_map(fn(Filter $filter) => $filter->value, $resource->getFilters()),
+                    ...array_map(fn() => 'scope', $resource->getScopeFilters()),
+                ],
                 'sorts' => $resource->getSorts(),
                 'includes' => $resource->getIncludes(),
                 'soft_deletes' => $resource->usesSoftDeletes(),

@@ -61,7 +61,7 @@ class CountTool extends BackofficeTool
                 ->required(),
 
             'filter' => $schema->object()
-                ->description('Filters as column => value, using only the columns the schema lists as filterable.'),
+                ->description('Filters as name => value, among the filters the schema lists for the resource.'),
 
             'trashed' => $schema->string()
                 ->enum(['with', 'only'])

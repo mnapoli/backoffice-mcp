@@ -57,6 +57,7 @@ class AdminMcpServer extends McpServer
     - `Filter::Exact` matches the value,
     - `Filter::Partial` matches it anywhere in the column,
     - `Filter::Operator` accepts a leading `>`, `<`, `>=`, `<=` or `<>`, for example to filter on date ranges.
+- `scopeFilter()` adds a filter that calls a local scope of the model, see [Scope filters](#scope-filters).
 - `sorts()` lists the columns that may be sorted on.
 - `include()` allows a relation to be loaded or counted. Related rows are read through the whitelist of the resource named as the second argument, never through the model directly.
 
@@ -90,9 +91,39 @@ Resource::for(Payment::class)->columns('id', 'amount', 'masked_iban');
 
 The agent reads `masked_iban` and never `iban`, including when payments are loaded as a relation of another resource. Keep in mind that:
 
-- A computed column is calculated in PHP, so it can be neither filtered nor sorted on. Declaring a filter or a sort on one is an error.
+- A computed column is calculated in PHP, so it cannot be sorted on, and can be filtered on only with a [scope filter](#scope-filters). Declaring a sort or a `filter()` on one is an error.
 - The accessor can read any column, so the whole row is loaded when a computed column is requested. Only what is whitelisted leaves the process.
 - A column of the table remains a regular column even if the model has an accessor of the same name.
+
+### Scope filters
+
+`scopeFilter()` adds a filter that calls a local scope of the model, with the value the agent sent as its only argument. The condition is written in your application, so it can filter on a computed column, or on a column the agent must not read:
+
+```php
+class Payment extends Model
+{
+    protected function hasIban(): Attribute
+    {
+        return Attribute::get(fn() => $this->iban !== null);
+    }
+
+    #[Scope]
+    protected function withIban(Builder $query, bool $hasIban): void
+    {
+        $hasIban ? $query->whereNotNull('iban') : $query->whereNull('iban');
+    }
+}
+
+Resource::for(Payment::class)
+    ->columns('id', 'amount', 'has_iban')
+    ->scopeFilter('has_iban', 'withIban');
+```
+
+The agent reads `has_iban`, filters on it with `{"has_iban": false}`, in `query` as in `count`, and never reads `iban`.
+
+- The scope must exist, or the query is an error.
+- The filter does not have to be named after a column: `->scopeFilter('overdue', 'overdue')`. The schema lists it with the other filters, as a `scope` filter.
+- The value is what the agent sent: `"true"` and `"false"` arrive as booleans, and a comma-separated list arrives as an array, still as the only argument. Type the parameter, or validate the value and throw an `InvalidArgumentException`, whose message is reported back to the agent.
 
 ## Exposing it
 

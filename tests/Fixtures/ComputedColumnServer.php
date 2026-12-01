@@ -12,7 +12,10 @@ class ComputedColumnServer extends McpServer
     protected function resources(): array
     {
         return [
-            Resource::for(Team::class)->columns('id', 'name', 'masked_secret'),
+            Resource::for(Team::class)
+                ->columns('id', 'name', 'masked_secret', 'has_secret')
+                ->scopeFilter('has_secret', 'withSecret')
+                ->scopeFilter('name_in', 'nameIn'),
             Resource::for(Project::class)->columns('id', 'team_id', 'name')->include('team', 'teams'),
         ];
     }

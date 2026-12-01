@@ -23,7 +23,10 @@ use BackofficeMcp\Resource;
     Filters are given as an object of column => value. What a value means depends on the filter's
     type in the schema: "exact" matches the value, "partial" matches anywhere in the column, and
     "operator" accepts a leading >, <, >=, <= or <> so that "created_at": ">=2026-01-01" reads as
-    a range. A value may also be a comma-separated list, which matches any of them.
+    a range. A value may also be a comma-separated list, which matches any of them. A "scope"
+    filter is a condition written in the application, in the model's local scope named after the
+    filter, and may be named after no column: read the scope to know what its value means. It
+    is the only way to filter on a computed column.
 
     Sorts are column names, prefixed with "-" for descending.
 

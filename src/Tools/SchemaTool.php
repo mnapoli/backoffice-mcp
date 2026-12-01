@@ -15,9 +15,9 @@ use BackofficeMcp\Filter;
 #[Description(<<<'TEXT'
     Lists everything the "query" and "count" tools can read: the resources that exist, and for
     each one its columns with their database types ("computed" for a value calculated by the
-    application, which is read like any column but never filtered or sorted on), the columns that
-    can be filtered on and how, the columns that can be sorted on, and the relations that can be
-    included. Call this first, since anything absent from it is rejected.
+    application, which is read like any column but never sorted on), the filters and how they
+    match, the columns that can be sorted on, and the relations that can be included. Call this
+    first, since anything absent from it is rejected.
     TEXT)]
 #[IsReadOnly]
 #[IsIdempotent]

@@ -2,6 +2,7 @@
 
 namespace BackofficeMcp\Tests\Fixtures;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,6 +23,24 @@ class Team extends Model
     protected function maskedSecret(): Attribute
     {
         return Attribute::get(fn(): string => '***' . substr((string) $this->secret, -2));
+    }
+
+    /** @return Attribute<bool, never> */
+    protected function hasSecret(): Attribute
+    {
+        return Attribute::get(fn(): bool => $this->secret !== null);
+    }
+
+    /** @param Builder<self> $query */
+    public function scopeHasSecret(Builder $query, bool $hasSecret): void
+    {
+        $hasSecret ? $query->whereNotNull('secret') : $query->whereNull('secret');
+    }
+
+    /** @param Builder<self> $query */
+    public function scopeNameIn(Builder $query, mixed $names): void
+    {
+        $query->whereIn('name', (array) $names);
     }
 
     /** @return BelongsTo<User, $this> */

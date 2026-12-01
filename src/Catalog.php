@@ -2,6 +2,7 @@
 
 namespace BackofficeMcp;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -114,9 +115,10 @@ final readonly class Catalog
         $key = $resource->keyName();
         $computed = $resource->getComputedColumns();
 
-        foreach ([...array_keys($resource->getFilters()), ...$resource->getSorts()] as $column) {
+        $columnFilters = array_keys(array_filter($resource->getFilters(), fn(Filter $type) => $type !== Filter::Scope));
+        foreach ([...$columnFilters, ...$resource->getSorts()] as $column) {
             if (in_array($column, $computed, true)) {
-                throw new LogicException(sprintf('The column "%s" of resource "%s" is computed: it is not in the database, so it cannot be filtered or sorted on.', $column, $resource->name));
+                throw new LogicException(sprintf('The column "%s" of resource "%s" is computed: it is not in the database, so it cannot be sorted on, and can only be filtered on with Filter::Scope.', $column, $resource->name));
             }
         }
 
@@ -303,10 +305,30 @@ final readonly class Catalog
                 Filter::Exact => AllowedFilter::exact($column),
                 Filter::Partial => AllowedFilter::partial($column),
                 Filter::Operator => AllowedFilter::operator($column, FilterOperator::DYNAMIC),
+                Filter::Scope => $this->scopeFilter($resource, $column),
             };
         }
 
         return $filters;
+    }
+
+    /**
+     * Not Spatie's scope filter: it spreads a list over the scope's parameters, so a client
+     * sending `a,b,c` would choose how many arguments the scope gets, and it resolves parameters
+     * typed as a model from the value, which is a query of its own on another table. Here the scope
+     * gets the value, whatever it is, as its only argument.
+     */
+    private function scopeFilter(Resource $resource, string $name): AllowedFilter
+    {
+        $scope = Str::camel($name);
+
+        if (! $resource->newModel()->hasNamedScope($scope)) {
+            throw new LogicException(sprintf('The filter "%s" of resource "%s" calls the scope "%s", which the model "%s" does not have.', $name, $resource->name, $scope, $resource->model));
+        }
+
+        return AllowedFilter::callback($name, function (Builder $query, mixed $value) use ($scope): void {
+            $query->scopes([$scope => [$value]]);
+        });
     }
 
     /**

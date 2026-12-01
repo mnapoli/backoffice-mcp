@@ -29,6 +29,7 @@ class ComputedColumnTest extends TestCase
                 ->has('rows.0', fn(AssertableJson $row) => $row
                     ->where('name', 'Acme')
                     ->where('masked_secret', '***r2')
+                    ->where('has_secret', true)
                     ->has('id')
                     ->missing('secret'))
                 ->etc());
@@ -70,6 +71,7 @@ class ComputedColumnTest extends TestCase
             ->assertStructuredContent(fn(AssertableJson $json) => $json
                 ->has('rows.0.team', fn(AssertableJson $row) => $row
                     ->where('masked_secret', '***r2')
+                    ->where('has_secret', true)
                     ->where('name', 'Acme')
                     ->has('id')
                     ->missing('secret'))
@@ -87,7 +89,7 @@ class ComputedColumnTest extends TestCase
     public function test_it_refuses_to_declare_a_filter_on_a_computed_column(): void
     {
         $catalog = new Catalog([Resource::for(Team::class)->columns('id', 'masked_secret')->filter('masked_secret', Filter::Exact)], 25);
-        $this->expectExceptionObject(new LogicException('The column "masked_secret" of resource "teams" is computed: it is not in the database, so it cannot be filtered or sorted on.'));
+        $this->expectExceptionObject(new LogicException('The column "masked_secret" of resource "teams" is computed: it is not in the database, so it cannot be sorted on, and can only be filtered on with Filter::Scope.'));
         $catalog->query($catalog->find('teams'));
     }
 

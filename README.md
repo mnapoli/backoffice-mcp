@@ -56,7 +56,8 @@ class AdminMcpServer extends McpServer
 - `filter()` makes a column filterable:
     - `Filter::Exact` matches the value,
     - `Filter::Partial` matches it anywhere in the column,
-    - `Filter::Operator` accepts a leading `>`, `<`, `>=`, `<=` or `<>`, for example to filter on date ranges.
+    - `Filter::Operator` accepts a leading `>`, `<`, `>=`, `<=` or `<>`, for example to filter on date ranges,
+    - `Filter::Scope` calls a local scope of the model, see [Scope filters](#scope-filters).
 - `sorts()` lists the columns that may be sorted on.
 - `include()` allows a relation to be loaded or counted. Related rows are read through the whitelist of the resource named as the second argument, never through the model directly.
 
@@ -90,9 +91,39 @@ Resource::for(Payment::class)->columns('id', 'amount', 'masked_iban');
 
 The agent reads `masked_iban` and never `iban`, including when payments are loaded as a relation of another resource. Keep in mind that:
 
-- A computed column is calculated in PHP, so it can be neither filtered nor sorted on. Declaring a filter or a sort on one is an error.
+- A computed column is calculated in PHP, so it cannot be sorted on, and can be filtered on only with a [scope filter](#scope-filters). Declaring a sort or any other filter on one is an error.
 - The accessor can read any column, so the whole row is loaded when a computed column is requested. Only what is whitelisted leaves the process.
 - A column of the table remains a regular column even if the model has an accessor of the same name.
+
+### Scope filters
+
+`Filter::Scope` calls the local scope of the model named after the filter, in camel case, with the value the agent sent as its only argument. The condition is written in your application, so it can filter on a computed column, or on a column the agent must not read:
+
+```php
+class Payment extends Model
+{
+    protected function hasIban(): Attribute
+    {
+        return Attribute::get(fn() => $this->iban !== null);
+    }
+
+    public function scopeHasIban(Builder $query, bool $hasIban): void
+    {
+        $hasIban ? $query->whereNotNull('iban') : $query->whereNull('iban');
+    }
+}
+
+Resource::for(Payment::class)
+    ->columns('id', 'amount', 'has_iban')
+    ->filter('has_iban', Filter::Scope);
+```
+
+The agent reads `has_iban` and filters on it, with `{"has_iban": false}` or `count`, and never reads `iban`.
+
+- The scope must exist, or the query is an error. With an accessor of the same name, as above, write it as a `scope` method: an accessor and a `#[Scope]` method cannot share a name.
+- The filter does not have to be named after a column: `->filter('overdue', Filter::Scope)` calls `scopeOverdue()`. The schema lists it with the other filters, and the agent reads the scope to know what its value means.
+- The value is what the agent sent: `"true"` and `"false"` arrive as booleans, and a comma-separated list arrives as an array, still as the only argument. Type the parameter, or validate the value and throw an `InvalidArgumentException`, whose message is reported back to the agent.
+- The scope receives a value chosen by the agent: treat it as you would a request parameter.
 
 ## Exposing it
 

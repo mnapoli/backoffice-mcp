@@ -133,9 +133,9 @@ Publish the configuration file:
 php artisan vendor:publish --tag=backoffice-mcp-config
 ```
 
-Then declare your servers in `config/backoffice-mcp.php`. Each one is behind a bearer token, or behind a login with the user accounts of your application.
+Then declare your servers in `config/backoffice-mcp.php`. Each one is behind bearer tokens, behind a login with the user accounts of your application, or both.
 
-### Behind a token
+### Behind tokens
 
 ```php
 return [
@@ -144,14 +144,19 @@ return [
             'server' => App\Mcp\AdminMcpServer::class,
             'path' => 'mcp/admin',
             'auth' => [
-                'token' => env('ADMIN_MCP_TOKEN'),
+                'tokens' => [
+                    'support-bot' => env('SUPPORT_BOT_MCP_TOKEN'),
+                    'reporting' => env('REPORTING_MCP_TOKEN'),
+                ],
             ],
         ],
     ],
 ];
 ```
 
-Each server has its own bearer token. **When the token is empty, the route is not registered at all**: the URL answers 404, so a server stays off in every environment until you set its token there.
+Give each client its own token, under a name: it is logged with every call the client makes, and the client loses access alone when its token is emptied. Tokens belong to their server, a token of one server is refused by the others. **When every token is empty, the route is not registered at all**: the URL answers 404, so a server stays off in every environment until you set a token there.
+
+A server can also have a single unnamed `'token' => env('ADMIN_MCP_TOKEN')`, whose calls are logged without a name.
 
 Generate a token with `openssl rand -hex 32`, then connect a client:
 
@@ -223,9 +228,25 @@ Users who are not logged in are sent to your `login` route, then back to the con
 
 Turn OAuth off for an environment with `'oauth' => (bool) env('SUPPORT_MCP_OAUTH')`: the route is then not registered, as with an empty token.
 
+### Both
+
+Add `tokens` next to `oauth` for the clients that have no user account, such as bots, or while clients move from a shared token to OAuth:
+
+```php
+'auth' => [
+    'oauth' => true,
+    'gate' => 'useSupportMcp',
+    'tokens' => [
+        'support-bot' => env('SUPPORT_BOT_MCP_TOKEN'),
+    ],
+],
+```
+
+A token is tied to no user, so the gate does not apply to it: it gives access to the whole server. With OAuth turned off, the tokens still work.
+
 ### Throttling and logging
 
-Requests are throttled to 60 per minute per server, and per IP address or, behind OAuth, per user (`requests_per_minute` to change it). Every tool call is logged with `Log::info()`, with the `user_id` behind OAuth.
+Requests are throttled to 60 per minute per server, and per IP address or, for a user logged in with OAuth, per user (`requests_per_minute` to change it). Every tool call is logged with `Log::info()`, with the `user_id` behind OAuth, or the name of the token (`token`).
 
 ## Limits
 

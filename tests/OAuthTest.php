@@ -6,6 +6,7 @@ use BackofficeMcp\Tests\Fixtures\AdminServer;
 use BackofficeMcp\Tests\Fixtures\Member;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Once;
 use Illuminate\Support\Str;
 use Laravel\Passport\Client;
@@ -16,6 +17,7 @@ use Laravel\Passport\Token;
 class OAuthTest extends TestCase
 {
     private const string REDIRECT_URI = 'https://claude.ai/api/mcp/auth_callback';
+    private const string BOT_TOKEN = 'bot-token';
 
     /** @var array{private: string, public: string}|null */
     private static ?array $keys = null;
@@ -37,6 +39,8 @@ class OAuthTest extends TestCase
             'admin' => ['server' => AdminServer::class, 'path' => 'mcp/admin', 'auth' => ['oauth' => true, 'gate' => 'use-admin-mcp']],
             'throttled' => ['server' => AdminServer::class, 'path' => 'mcp/throttled', 'auth' => ['oauth' => true, 'gate' => 'use-admin-mcp'], 'requests_per_minute' => 2],
             'off' => ['server' => AdminServer::class, 'path' => 'mcp/off', 'auth' => ['oauth' => false, 'gate' => 'use-admin-mcp']],
+            'with-bots' => ['server' => AdminServer::class, 'path' => 'mcp/with-bots', 'auth' => ['oauth' => true, 'gate' => 'use-admin-mcp', 'tokens' => ['cloclo' => self::BOT_TOKEN]]],
+            'bots-only' => ['server' => AdminServer::class, 'path' => 'mcp/bots-only', 'auth' => ['oauth' => false, 'gate' => 'use-admin-mcp', 'tokens' => ['cloclo' => self::BOT_TOKEN]]],
         ]);
 
         // The consent screen is the application's: this one hands the test what the form posts
@@ -148,6 +152,32 @@ class OAuthTest extends TestCase
         $register()->assertTooManyRequests();
     }
 
+    public function test_a_server_accepts_both_its_users_and_its_bots(): void
+    {
+        $this->postJson('/mcp/with-bots', $this->ping(), $this->bearer($this->connect($this->member('admin@example.com'))))->assertOk();
+        // A bot has no user that the gate could check
+        $this->postJson('/mcp/with-bots', $this->ping(), $this->bearer(self::BOT_TOKEN))->assertOk();
+        $this->postJson('/mcp/with-bots', $this->ping(), $this->bearer($this->connect($this->member('customer@example.com'))))->assertForbidden();
+        // A token of another server
+        $this->postJson('/mcp/admin', $this->ping(), $this->bearer(self::BOT_TOKEN))->assertUnauthorized();
+    }
+
+    public function test_a_wrong_token_is_pointed_at_the_oauth_discovery_on_a_server_that_also_has_bots(): void
+    {
+        $response = $this->postJson('/mcp/with-bots', $this->ping(), $this->bearer('wrong'))->assertUnauthorized();
+
+        $this->assertSame(
+            'Bearer realm="mcp", resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp/with-bots"',
+            $response->headers->get('WWW-Authenticate'),
+        );
+    }
+
+    public function test_the_tokens_of_a_server_with_oauth_turned_off_still_work(): void
+    {
+        $this->postJson('/mcp/bots-only', $this->ping(), $this->bearer(self::BOT_TOKEN))->assertOk();
+        $this->postJson('/mcp/bots-only', $this->ping(), $this->bearer($this->connect($this->member('admin@example.com'))))->assertUnauthorized();
+    }
+
     public function test_a_server_with_oauth_turned_off_has_no_route(): void
     {
         $token = $this->connect($this->member('admin@example.com'));
@@ -191,6 +221,11 @@ class OAuthTest extends TestCase
 
         // From here on, the MCP client has the token and no session
         $this->app['auth']->forgetGuards();
+        // Passport's consent screen holds the guard, and the route holds the controller, so the
+        // next user to connect in the same test would approve as this one. Octane does the same.
+        foreach (Route::getRoutes() as $route) {
+            $route->flushController();
+        }
         $this->assertIsString($token);
 
         return $token;

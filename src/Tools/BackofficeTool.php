@@ -11,6 +11,7 @@ use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Tool;
+use BackofficeMcp\Http\VerifyToken;
 use BackofficeMcp\McpServer;
 use BackofficeMcp\QueryTimeout;
 use BackofficeMcp\Resource;
@@ -26,10 +27,7 @@ abstract class BackofficeTool extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        // Behind OAuth, who asked: the token alone names nobody. It comes first so that an argument
-        // named `user_id` cannot pass for it.
-        $user = Auth::id();
-        Log::info(sprintf('MCP call: %s %s', $this->server->name(), $this->name()), ($user !== null ? ['user_id' => $user] : []) + $request->all());
+        Log::info(sprintf('MCP call: %s %s', $this->server->name(), $this->name()), $this->caller() + $request->all());
 
         try {
             return $this->run($request);
@@ -48,6 +46,23 @@ abstract class BackofficeTool extends Tool
     }
 
     abstract protected function run(Request $request): Response|ResponseFactory;
+
+    /**
+     * Who asked: the user behind OAuth, the name of the token otherwise. It comes first in the log
+     * so that an argument named `user_id` or `token` cannot pass for it.
+     *
+     * @return array{user_id?: int|string, token?: string}
+     */
+    private function caller(): array
+    {
+        $user = Auth::id();
+        if ($user !== null) {
+            return ['user_id' => $user];
+        }
+        $token = request()->attributes->get(VerifyToken::ATTRIBUTE);
+
+        return is_string($token) && $token !== '' ? ['token' => $token] : [];
+    }
 
     /**
      * What the caller can change to make the query cheaper, which differs per tool: telling

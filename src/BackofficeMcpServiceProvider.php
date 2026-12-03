@@ -48,7 +48,8 @@ final class BackofficeMcpServiceProvider extends ServiceProvider
      * Expose a server over HTTP, behind its authentication. Without any, nothing is registered at
      * all, so the path answers 404 rather than 401.
      *
-     * @return 'token'|'oauth'|null The authentication the server was exposed behind
+     * @return 'token'|'oauth'|null The authentication the server was exposed behind, `oauth` when it
+     *     accepts tokens too
      */
     private function expose(string $name, mixed $config): ?string
     {
@@ -71,14 +72,14 @@ final class BackofficeMcpServiceProvider extends ServiceProvider
             throw $this->invalid($name, 'needs an "auth" array');
         }
         // A misspelled method would otherwise leave the server off without a word
-        $unknown = array_diff(array_keys($auth), ['token', 'oauth', 'gate']);
+        $unknown = array_diff(array_keys($auth), ['token', 'tokens', 'oauth', 'gate']);
         if ($unknown !== []) {
-            throw $this->invalid($name, sprintf('has an unknown "auth" key "%s", the only ones are "token", and "oauth" with its "gate"', implode('", "', $unknown)));
+            throw $this->invalid($name, sprintf('has an unknown "auth" key "%s", the only ones are "tokens" (or a single "token"), and "oauth" with its "gate"', implode('", "', $unknown)));
         }
-        if (array_key_exists('token', $auth) && array_key_exists('oauth', $auth)) {
-            throw $this->invalid($name, 'has both a "token" and "oauth" in "auth": a server is exposed behind one or the other, declare a second server on another path for the other');
-        }
+        $tokens = $this->tokens($name, $auth);
+
         $gate = $auth['gate'] ?? null;
+        $oauth = false;
         if (array_key_exists('oauth', $auth)) {
             $oauth = $auth['oauth'];
             if (! is_bool($oauth) && $oauth !== null) {
@@ -92,31 +93,68 @@ final class BackofficeMcpServiceProvider extends ServiceProvider
             if ($oauth === true && ! class_exists(Passport::class)) {
                 throw $this->invalid($name, 'uses "auth.oauth", which needs Laravel Passport: composer require laravel/passport');
             }
-            if ($oauth !== true) {
-                return null;
-            }
-
-            // The user is known once the token is checked, so the throttle that follows keys on
-            // the user rather than on the IP address
-            $this->route($path, $server, [VerifyOAuthToken::class . ':' . $gate, $this->throttle($name, $requestsPerMinute)]);
-
-            return 'oauth';
-        }
-        if ($gate !== null) {
+        } elseif ($gate !== null) {
             throw $this->invalid($name, 'has an "auth.gate" without "auth.oauth": a token is not tied to a user that a gate could check');
         }
 
-        $token = $auth['token'] ?? null;
-        if (! is_string($token) || $token === '') {
+        if ($oauth === true) {
+            // The user is known once the token is checked, so the throttle that follows keys on
+            // the user rather than on the IP address
+            $this->route($path, $server, [VerifyOAuthToken::class . ':' . implode(',', [$gate, ...$tokens]), $this->throttle($name, $requestsPerMinute)]);
+
+            return 'oauth';
+        }
+        if ($tokens === []) {
             return null;
         }
 
         // The token check goes first because it is the cheaper refusal: a hash comparison,
         // against a throttle that goes to the cache store. The throttle is there for a runaway
-        // agent rather than for an attacker: the token keeps those out.
-        $this->route($path, $server, [VerifyToken::class . ':' . hash('sha256', $token), $this->throttle($name, $requestsPerMinute)]);
+        // agent rather than for an attacker: the tokens keep those out.
+        $this->route($path, $server, [VerifyToken::class . ':' . implode(',', $tokens), $this->throttle($name, $requestsPerMinute)]);
 
         return 'token';
+    }
+
+    /**
+     * The tokens of a server, as `name:hash` middleware parameters. An empty token is left out,
+     * so that a bot is turned off in an environment by leaving its token unset there.
+     *
+     * @param array<mixed> $auth
+     * @return list<string>
+     */
+    private function tokens(string $name, array $auth): array
+    {
+        if (array_key_exists('token', $auth) && array_key_exists('tokens', $auth)) {
+            throw $this->invalid($name, 'has both "auth.token" and "auth.tokens": move the token into "tokens", under a name');
+        }
+        if (array_key_exists('token', $auth)) {
+            // The single token of earlier versions, which names nobody
+            $tokens = ['' => $auth['token']];
+        } else {
+            $tokens = $auth['tokens'] ?? [];
+            if (! is_array($tokens)) {
+                throw $this->invalid($name, 'needs an "auth.tokens" array, of tokens by name');
+            }
+            foreach (array_keys($tokens) as $tokenName) {
+                // The name ends up in a middleware parameter, where a comma would split it
+                if (! is_string($tokenName) || preg_match('/^[\w.-]+$/', $tokenName) !== 1) {
+                    throw $this->invalid($name, sprintf('has a token named "%s" in "auth.tokens", a name is made of letters, digits, "_", "-" and "."', $tokenName));
+                }
+            }
+        }
+
+        $parameters = [];
+        foreach ($tokens as $tokenName => $token) {
+            if ($token !== null && ! is_string($token)) {
+                throw $this->invalid($name, sprintf('has a token "%s" that is not a string', $tokenName));
+            }
+            if ($token !== null && $token !== '') {
+                $parameters[] = $tokenName . ':' . hash('sha256', $token);
+            }
+        }
+
+        return $parameters;
     }
 
     /**

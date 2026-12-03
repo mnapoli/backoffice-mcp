@@ -21,6 +21,9 @@ use Symfony\Component\HttpFoundation\Response;
  * which collides with Sanctum's in an application that already uses Sanctum. The token is checked
  * the way that guard checks it, and the user is retrieved with the same user provider as the one
  * who approved the client on Passport's consent screen, with no requirement on the model.
+ *
+ * A server can also accept the tokens of its configuration, for the bots that have no user: those
+ * are checked first, and a request that carries one skips the gate.
  */
 final class VerifyOAuthToken
 {
@@ -29,8 +32,15 @@ final class VerifyOAuthToken
         private readonly ClientRepository $clients,
     ) {}
 
-    public function handle(Request $request, Closure $next, string $gate): Response
+    /**
+     * @param string ...$tokens `name:hash` pairs, see VerifyToken
+     */
+    public function handle(Request $request, Closure $next, string $gate, string ...$tokens): Response
     {
+        if (VerifyToken::authenticate($request, $tokens)) {
+            return $next($request);
+        }
+
         $user = $this->user($request);
 
         if ($user === null) {

@@ -6,6 +6,7 @@ use BackofficeMcp\BackofficeMcpServiceProvider;
 use BackofficeMcp\Tests\Fixtures\AdminServer;
 use BackofficeMcp\Tests\Fixtures\SupportServer;
 use BackofficeMcp\Tests\Fixtures\Team;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use LogicException;
 
@@ -13,6 +14,8 @@ class RouteTest extends TestCase
 {
     private const string ADMIN_TOKEN = 'admin-token';
     private const string SUPPORT_TOKEN = 'support-token';
+    private const string CLOCLO_TOKEN = 'cloclo-token';
+    private const string REPORTING_TOKEN = 'reporting-token';
 
     protected function defineEnvironment($app): void
     {
@@ -24,6 +27,8 @@ class RouteTest extends TestCase
             'no-auth' => ['server' => AdminServer::class, 'path' => 'mcp/no-auth'],
             'off' => ['server' => AdminServer::class, 'path' => 'mcp/off', 'auth' => ['token' => null]],
             'empty' => ['server' => AdminServer::class, 'path' => 'mcp/empty', 'auth' => ['token' => '']],
+            'bots' => ['server' => AdminServer::class, 'path' => 'mcp/bots', 'auth' => ['tokens' => ['cloclo' => self::CLOCLO_TOKEN, 'reporting' => self::REPORTING_TOKEN, 'unset' => null]]],
+            'bots-off' => ['server' => AdminServer::class, 'path' => 'mcp/bots-off', 'auth' => ['tokens' => ['cloclo' => null, 'reporting' => '']]],
         ]);
     }
 
@@ -53,11 +58,32 @@ class RouteTest extends TestCase
         $this->postJson('/mcp/support', $this->ping(), $this->bearer(self::SUPPORT_TOKEN))->assertOk();
     }
 
+    public function test_a_server_accepts_each_of_its_named_tokens(): void
+    {
+        $this->postJson('/mcp/bots', $this->ping(), $this->bearer(self::CLOCLO_TOKEN))->assertOk();
+        $this->postJson('/mcp/bots', $this->ping(), $this->bearer(self::REPORTING_TOKEN))->assertOk();
+        $this->postJson('/mcp/bots', $this->ping(), $this->bearer(self::ADMIN_TOKEN))->assertUnauthorized();
+        $this->postJson('/mcp/bots', $this->ping())->assertUnauthorized();
+    }
+
+    public function test_every_tool_call_is_logged_with_the_name_of_the_token(): void
+    {
+        Log::spy();
+
+        $this->postJson('/mcp/bots', $this->callSchema(), $this->bearer(self::REPORTING_TOKEN))->assertOk();
+        $this->postJson('/mcp/admin', $this->callSchema(), $this->bearer(self::ADMIN_TOKEN))->assertOk();
+
+        Log::shouldHaveReceived('info')->with('MCP call: Admin schema', ['token' => 'reporting']);
+        // The single token of a server names nobody
+        Log::shouldHaveReceived('info')->with('MCP call: Admin schema', []);
+    }
+
     public function test_no_route_exists_at_all_without_authentication(): void
     {
         $this->postJson('/mcp/no-auth', $this->ping(), $this->bearer(self::ADMIN_TOKEN))->assertNotFound();
         $this->postJson('/mcp/off', $this->ping(), $this->bearer(self::ADMIN_TOKEN))->assertNotFound();
         $this->postJson('/mcp/empty', $this->ping(), $this->bearer(''))->assertNotFound();
+        $this->postJson('/mcp/bots-off', $this->ping(), $this->bearer(''))->assertNotFound();
         $this->assertFalse(Route::getRoutes()->hasNamedRoute('mcp/off'));
     }
 
@@ -65,6 +91,7 @@ class RouteTest extends TestCase
     {
         foreach (Route::getRoutes() as $route) {
             $this->assertStringNotContainsString(self::ADMIN_TOKEN, implode(' ', $route->gatherMiddleware()));
+            $this->assertStringNotContainsString(self::CLOCLO_TOKEN, implode(' ', $route->gatherMiddleware()));
         }
     }
 
@@ -99,7 +126,12 @@ class RouteTest extends TestCase
             'oauth turned off, without a gate' => ['server' => AdminServer::class, 'path' => 'mcp/x', 'auth' => ['oauth' => false]],
             'oauth not a boolean' => ['server' => AdminServer::class, 'path' => 'mcp/x', 'auth' => ['oauth' => 'yes', 'gate' => 'admin']],
             'a gate with a token' => ['server' => AdminServer::class, 'path' => 'mcp/x', 'auth' => ['token' => 'secret', 'gate' => 'admin']],
-            'both a token and oauth' => ['server' => AdminServer::class, 'path' => 'mcp/x', 'auth' => ['token' => 'secret', 'oauth' => true, 'gate' => 'admin']],
+            'a gate with named tokens' => ['server' => AdminServer::class, 'path' => 'mcp/x', 'auth' => ['tokens' => ['bot' => 'secret'], 'gate' => 'admin']],
+            'both a token and tokens' => ['server' => AdminServer::class, 'path' => 'mcp/x', 'auth' => ['token' => 'secret', 'tokens' => ['bot' => 'other']]],
+            'tokens not an array' => ['server' => AdminServer::class, 'path' => 'mcp/x', 'auth' => ['tokens' => 'secret']],
+            'tokens without names' => ['server' => AdminServer::class, 'path' => 'mcp/x', 'auth' => ['tokens' => ['secret']]],
+            'a token name with a comma' => ['server' => AdminServer::class, 'path' => 'mcp/x', 'auth' => ['tokens' => ['a,b' => 'secret']]],
+            'a token that is not a string' => ['server' => AdminServer::class, 'path' => 'mcp/x', 'auth' => ['tokens' => ['bot' => 123]]],
         ];
 
         foreach ($misconfigurations as $case => $server) {
@@ -141,6 +173,14 @@ class RouteTest extends TestCase
         foreach ($tools as $tool) {
             $this->assertTrue($tool['annotations']['readOnlyHint']);
         }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function callSchema(): array
+    {
+        return ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'schema', 'arguments' => []]];
     }
 
     /**
